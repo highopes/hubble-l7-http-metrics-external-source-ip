@@ -2,5 +2,6 @@
 .agents/
 .codex/
 .git.empty-placeholder/
+.git-storage/
 __pycache__/
 *.pyc
