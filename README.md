@@ -1,31 +1,31 @@
 # Hubble L7 HTTP Metrics by External Source IP
 
-This repository contains a Grafana dashboard for Cilium Hubble HTTP L7 visibility where the client is outside the Kubernetes workload model. It is intended to complement the Cilium/Isovalent Helm-provided `Hubble L7 HTTP Metrics by Workload` dashboard.
+这个仓库提供一个 Grafana dashboard，用于观察 Cilium Hubble HTTP L7 流量中“客户端不是 Kubernetes Workload”的场景。它用于补充 Cilium/Isovalent 通过 Helm 提供的 `Hubble L7 HTTP Metrics by Workload` dashboard。
 
-The dashboard files are:
+仓库包含以下文件：
 
-- `hubble-l7-http-metrics-external-source-ip.json`: Grafana dashboard JSON.
-- `hubble-l7-http-metrics-external-source-ip-configmap.yaml`: Kubernetes ConfigMap for Grafana sidecar dashboard discovery.
-- `build_external_source_ip_dashboard.py`: generator used to render both files.
+- `hubble-l7-http-metrics-external-source-ip.json`：Grafana dashboard JSON。
+- `hubble-l7-http-metrics-external-source-ip-configmap.yaml`：供 Grafana sidecar 自动发现的 Kubernetes ConfigMap。
+- `build_external_source_ip_dashboard.py`：用于生成上述两个文件的生成器。
 
-## Problem
+## 问题背景
 
-The Helm-provided `Hubble L7 HTTP Metrics by Workload` dashboard is organized around Kubernetes workload identity. It uses variables such as `source_namespace`, `source_workload`, `destination_namespace`, and `destination_workload`.
+Helm 提供的 `Hubble L7 HTTP Metrics by Workload` dashboard 是围绕 Kubernetes Workload 身份组织的。它使用 `source_namespace`、`source_workload`、`destination_namespace`、`destination_workload` 等变量。
 
-That works well for pod-to-pod or workload-to-workload traffic, but it is awkward for external clients:
+这对 pod-to-pod 或 workload-to-workload 流量很合适，但对外部客户端并不直观：
 
-- An external client IP is not a Kubernetes workload.
-- Hubble may identify the source as `reserved:world` or `reserved:remote-node`.
-- `source_namespace` and `source_workload` can be empty or not useful for external clients.
-- The original dashboard has no `source_ip` selector, so external clients such as Splunk, API clients, jump hosts, or load balancer sources are hard to isolate.
+- 外部客户端 IP 不是 Kubernetes Workload。
+- Hubble 可能把外部来源识别为 `reserved:world` 或 `reserved:remote-node`。
+- `source_namespace` 和 `source_workload` 对外部客户端可能为空，或者没有实际分析价值。
+- 原始 dashboard 没有 `source_ip` 选择器，因此很难隔离 Splunk、API client、跳板机、Load Balancer 来源等外部客户端。
 
-In the observed environment, Cilium Enterprise was configured with Hubble HTTP metrics including `source_ip`, but the stock workload dashboard still did not expose source IP as a first-class dimension.
+在本次观察的环境中，Cilium Enterprise 已经配置了包含 `source_ip` 的 Hubble HTTP metrics，但 stock workload dashboard 仍然没有把源 IP 作为一等分析维度暴露出来。
 
-## Solution
+## 解决方案
 
-This dashboard keeps the destination workload perspective from the original dashboard, but changes the source perspective to `source_ip`.
+这个 dashboard 保留原始 dashboard 的 destination workload 视角，但把 source 视角改为 `source_ip`。
 
-The core Prometheus labels used by this dashboard are:
+dashboard 使用的核心 Prometheus labels 包括：
 
 - `source`
 - `source_ip`
@@ -36,20 +36,20 @@ The core Prometheus labels used by this dashboard are:
 - `reporter`
 - `traffic_direction`
 
-The dashboard defaults to external-like Cilium identities:
+dashboard 默认筛选类似外部来源的 Cilium identities：
 
 - `reserved:world`
 - `reserved:remote-node`
 
-These are exposed through the `Source Identity` variable. If `Source Identity` is changed to `All`, the dashboard can also show traffic from workload sources that have `source_ip`, but the panel names and grouping are optimized for external IP analysis rather than workload-to-workload readability.
+这些筛选条件通过 `Source Identity` 变量暴露。如果把 `Source Identity` 改成 `All`，dashboard 也可以显示带有 `source_ip` 的 Workload 来源流量；但它的 panel 命名和聚合方式主要是为 external IP 分析设计的，不是为 workload-to-workload 的可读性优化的。
 
-## Prerequisites
+## 先决条件
 
-### Cilium and Hubble
+### Cilium 和 Hubble
 
-Cilium must expose Hubble HTTP L7 metrics. The important part is that `httpV2` includes `source_ip` and destination workload labels.
+Cilium 必须暴露 Hubble HTTP L7 metrics。关键是 `httpV2` 需要包含 `source_ip` 和 destination workload 相关 labels。
 
-Example Helm values:
+Helm values 示例：
 
 ```yaml
 hubble:
@@ -61,7 +61,7 @@ hubble:
       enabled: true
 ```
 
-The current environment used a larger metrics set, but this dashboard specifically depends on the Hubble HTTP V2 metrics:
+当前环境启用了更大的 metrics 集合，但这个 dashboard 具体依赖以下 Hubble HTTP V2 metrics：
 
 - `hubble_http_requests_total`
 - `hubble_http_request_duration_seconds_sum`
@@ -70,21 +70,21 @@ The current environment used a larger metrics set, but this dashboard specifical
 
 ### L7 visibility
 
-Hubble can only produce HTTP L7 metrics when Cilium/Envoy sees and parses HTTP traffic. Common ways this happens include Cilium L7 policy, Ingress/Gateway API paths, or explicit L7 visibility/proxy configuration.
+只有当 Cilium/Envoy 能看到并解析 HTTP 流量时，Hubble 才能生成 HTTP L7 metrics。常见方式包括 Cilium L7 policy、Ingress/Gateway API 路径，或者显式的 L7 visibility/proxy 配置。
 
-Important constraints:
+重要限制：
 
-- Plain HTTP can be parsed.
-- HTTPS passthrough cannot be parsed as HTTP unless TLS is terminated before or at the Cilium/Envoy visibility point.
-- Streaming responses are accounted for when the response completes; long-running requests may appear late in duration metrics.
+- 明文 HTTP 可以被解析。
+- HTTPS passthrough 不能被解析为 HTTP，除非 TLS 在 Cilium/Envoy 可见的位置之前或该位置被终止。
+- Streaming response 会在响应完成后才计入 duration metrics；长时间运行的请求可能会较晚才出现在 duration 指标中。
 
 ### Prometheus
 
-Prometheus must scrape the Cilium/Hubble metrics endpoint. In the current environment this was done by enabling Cilium's ServiceMonitor with the `release: fsomonitor` label.
+Prometheus 必须 scrape Cilium/Hubble metrics endpoint。在当前环境中，这是通过启用 Cilium ServiceMonitor 并加上 `release: fsomonitor` label 完成的。
 
 ### Grafana dashboard sidecar
 
-The provided ConfigMap assumes a Grafana sidecar that watches ConfigMaps with:
+提供的 ConfigMap 假设 Grafana sidecar 会监听具有以下 label 和 annotation 的 ConfigMap：
 
 ```yaml
 labels:
@@ -93,17 +93,17 @@ annotations:
   grafana_folder: Hubble
 ```
 
-The example namespace is `fsomonitor`. Change the namespace, labels, or folder annotation if your Grafana deployment uses different discovery settings.
+示例 namespace 是 `fsomonitor`。如果你的 Grafana 部署使用不同的发现规则，请修改 namespace、labels 或 folder annotation。
 
-## Installation
+## 安装方式
 
-### Option 1: Apply the provided ConfigMap
+### 方式 1：应用提供的 ConfigMap
 
 ```bash
 kubectl apply -f hubble-l7-http-metrics-external-source-ip-configmap.yaml
 ```
 
-For the current cluster this creates or updates:
+在当前集群中，这会创建或更新：
 
 ```text
 ConfigMap: hubble-l7-http-metrics-external-source-ip
@@ -112,35 +112,35 @@ Folder: Hubble
 Label: grafana_dashboard=1
 ```
 
-Grafana's dashboard sidecar should then write the dashboard file into its dashboard directory and Grafana should load it automatically.
+之后 Grafana dashboard sidecar 应该会把 dashboard 文件写入它的 dashboard 目录，Grafana 会自动加载。
 
-### Option 2: Import JSON manually
+### 方式 2：手动导入 JSON
 
-Import this file directly in Grafana:
+在 Grafana 中直接导入这个文件：
 
 ```text
 hubble-l7-http-metrics-external-source-ip.json
 ```
 
-Select the Prometheus datasource during import.
+导入时选择 Prometheus datasource。
 
-### Regenerate the dashboard files
+### 重新生成 dashboard 文件
 
-If you change panel layout, variables, labels, or namespace, update the generator and run:
+如果需要修改 panel 布局、变量、labels 或 namespace，更新生成器后运行：
 
 ```bash
 python3 build_external_source_ip_dashboard.py
 ```
 
-Then apply the generated ConfigMap again:
+然后重新应用生成出来的 ConfigMap：
 
 ```bash
 kubectl apply -f hubble-l7-http-metrics-external-source-ip-configmap.yaml
 ```
 
-## Validation
+## 验证方式
 
-Check that Hubble HTTP metrics have `source_ip`:
+检查 Hubble HTTP metrics 是否带有 `source_ip`：
 
 ```promql
 count by (source, source_ip, destination_namespace, destination_workload) (
@@ -148,7 +148,7 @@ count by (source, source_ip, destination_namespace, destination_workload) (
 )
 ```
 
-Check that duration metrics also have `source_ip`:
+检查 duration metrics 是否也带有 `source_ip`：
 
 ```promql
 count by (source, source_ip) (
@@ -156,7 +156,7 @@ count by (source, source_ip) (
 )
 ```
 
-Check average duration by destination workload:
+检查按 destination workload 聚合的平均 duration：
 
 ```promql
 sum(rate(hubble_http_request_duration_seconds_sum{source_ip!="", destination_namespace="ai-serving"}[5m]))
@@ -166,50 +166,50 @@ sum(rate(hubble_http_request_duration_seconds_count{source_ip!="", destination_n
 by (destination_workload)
 ```
 
-## Dashboard Variables
+## Dashboard 变量
 
 ### Prometheus
 
-Grafana datasource variable.
+Grafana datasource 变量。
 
 ### Cluster
 
-Filters by the `cluster` label from `hubble_http_requests_total`.
+基于 `hubble_http_requests_total` 中的 `cluster` label 进行过滤。
 
 ### Destination Namespace
 
-Filters the Kubernetes namespace receiving the HTTP requests. The generated dashboard defaults to `ai-serving`.
+过滤接收 HTTP 请求的 Kubernetes namespace。生成的 dashboard 默认值是 `ai-serving`。
 
 ### Destination Workload
 
-Filters the destination workload. Defaults to `All`.
+过滤 destination workload。默认值是 `All`。
 
 ### Reporter
 
-Filters the Hubble reporter. Defaults to `server`, which is usually the useful side for incoming requests to a destination workload.
+过滤 Hubble reporter。默认值是 `server`，对于观察进入 destination workload 的请求，通常这是最有用的一侧。
 
 ### Source Identity
 
-Filters Cilium source identity. Defaults to:
+过滤 Cilium source identity。默认值为：
 
 ```text
 reserved:world
 reserved:remote-node
 ```
 
-Use `All` if you want to include workload sources as well, though this dashboard is designed primarily for external-source analysis.
+如果你想同时包含 Workload 来源，可以选择 `All`；但这个 dashboard 主要面向 external-source 分析。
 
 ### Source IP
 
-Filters by `source_ip`. Defaults to `All`.
+按 `source_ip` 过滤。默认值是 `All`。
 
 ## Panels
 
 ### External Incoming Request Volume
 
-Shows total incoming request rate for the selected destination namespace/workload and source identity/IP filters.
+显示在当前 destination namespace/workload、source identity 和 source IP 过滤条件下的总 incoming request rate。
 
-Metric:
+Metric：
 
 ```promql
 hubble_http_requests_total
@@ -217,9 +217,9 @@ hubble_http_requests_total
 
 ### External Incoming Success Rate (non-5xx)
 
-Shows the ratio of non-5xx responses over all responses for the selected traffic.
+显示当前流量中 non-5xx response 占全部 response 的比例。
 
-Metric:
+Metric：
 
 ```promql
 hubble_http_requests_total
@@ -227,9 +227,9 @@ hubble_http_requests_total
 
 ### External Incoming Average Duration
 
-Shows true average request duration across the selected traffic.
+显示当前筛选流量的真实平均 request duration。
 
-This panel intentionally uses:
+这个 panel 有意使用：
 
 ```promql
 hubble_http_request_duration_seconds_sum
@@ -237,11 +237,11 @@ hubble_http_request_duration_seconds_sum
 hubble_http_request_duration_seconds_count
 ```
 
-It does not use `histogram_quantile()` because the Hubble histogram in this environment has a maximum finite bucket of `10s`.
+它不使用 `histogram_quantile()`，因为当前环境中的 Hubble histogram 最大有限 bucket 是 `10s`。
 
 ### Incoming Requests by Source IP and Response Code
 
-Breaks request rate down by:
+按以下维度拆分 request rate：
 
 - `source`
 - `source_ip`
@@ -249,115 +249,115 @@ Breaks request rate down by:
 - `method`
 - `status`
 
-Use this to identify which external IP is calling which workload and what HTTP status codes it receives.
+用于识别哪个 external IP 正在访问哪个 workload，以及它收到的 HTTP status code。
 
 ### Incoming Success Rate by Source IP
 
-Shows non-5xx success ratio grouped by external source IP.
+按 external source IP 分组显示 non-5xx success ratio。
 
 ### Average Duration by Source IP
 
-Shows true average duration grouped by source IP.
+按 source IP 分组显示真实平均 duration。
 
-This is useful when one external client is consistently slower than others.
+当某个 external client 持续比其他 client 慢时，这个 panel 很有用。
 
 ### Average Duration by Source IP and Destination
 
-Shows true average duration grouped by source IP and destination workload.
+按 source IP 和 destination workload 分组显示真实平均 duration。
 
-This is the main panel for answering questions such as:
+这是回答以下问题的主要 panel：
 
 ```text
-Which external IP is slow against which vLLM workload?
+哪个 external IP 访问哪个 vLLM workload 时最慢？
 ```
 
 ### Requests Over 10s Ratio by Source IP and Destination
 
-Shows the ratio of requests whose duration exceeded the `10s` finite Hubble histogram bucket.
+显示 duration 超过 Hubble `10s` 有限 histogram bucket 的请求比例。
 
-Formula:
+计算公式：
 
 ```promql
 (bucket{le="+Inf"} - bucket{le="10.0"}) / bucket{le="+Inf"}
 ```
 
-This panel is a tail-latency indicator. It does not estimate P95/P99 above 10 seconds; it only tells you what fraction of completed requests exceeded 10 seconds.
+这个 panel 是 tail-latency 指示器。它不会估算 10 秒以上的 P95/P99；它只告诉你已完成请求中有多少比例超过了 10 秒。
 
 ### Incoming Requests by Destination Workload and Response Code
 
-Breaks request rate down by destination workload, HTTP method, and status code.
+按 destination workload、HTTP method 和 status code 拆分 request rate。
 
 ### Incoming Success Rate by Destination Workload
 
-Shows non-5xx success ratio grouped by destination workload.
+按 destination workload 分组显示 non-5xx success ratio。
 
 ### Average Duration by Destination Workload
 
-Shows true average request duration grouped by destination workload.
+按 destination workload 分组显示真实平均 request duration。
 
-This replaced the earlier P50/P95/P99 duration panel because percentile values were capped by the `10s` histogram bucket ceiling.
+它替代了早期的 P50/P95/P99 duration panel，因为 percentile 值会被 `10s` histogram bucket ceiling 截断。
 
 ### Requests Over 10s Ratio by Destination Workload
 
-Shows the ratio of requests over 10 seconds grouped by destination workload.
+按 destination workload 分组显示超过 10 秒的请求比例。
 
-This is useful for LLM/vLLM workloads where normal request duration can exceed 10 seconds or even reach minutes.
+对于 LLM/vLLM workload，这个 panel 很有用，因为正常请求 duration 可能超过 10 秒，甚至达到分钟级。
 
-## Duration Metric Caveat
+## Duration Metric 注意事项
 
-The Hubble metric `hubble_http_request_duration_seconds_bucket` is a Prometheus histogram. In the current observed cluster, the largest finite bucket is:
+`hubble_http_request_duration_seconds_bucket` 是 Prometheus histogram。在当前观察到的集群中，最大的有限 bucket 是：
 
 ```text
 le="10.0"
 ```
 
-The next bucket is:
+下一个 bucket 是：
 
 ```text
 le="+Inf"
 ```
 
-When most requests are longer than 10 seconds, `histogram_quantile()` cannot know whether they took 11 seconds, 30 seconds, or 2 minutes. It returns the maximum finite bucket boundary, which appears as `10s`.
+当大多数请求都超过 10 秒时，`histogram_quantile()` 无法知道这些请求到底是 11 秒、30 秒还是 2 分钟。它会返回最大的有限 bucket 边界，也就是显示为 `10s`。
 
-For this reason, the dashboard avoids percentile panels for duration and instead uses:
+因此，这个 dashboard 避免使用 duration percentile panel，改为使用：
 
-- `_sum / _count` for true average duration.
-- `(+Inf - 10s) / +Inf` for the fraction of requests over 10 seconds.
+- `_sum / _count` 表示真实平均 duration。
+- `(+Inf - 10s) / +Inf` 表示超过 10 秒的请求比例。
 
-If you need accurate P95/P99 for requests longer than 10 seconds, use an application-level metric with wider buckets, or another metrics source that exports HTTP duration histograms with buckets appropriate for LLM serving latency.
+如果你需要 10 秒以上仍然准确的 P95/P99，请使用带有更宽 bucket 的 application-level metric，或者使用其他能导出适合 LLM serving latency 的 HTTP duration histogram 的 metrics source。
 
-## Source IP Caveats
+## Source IP 注意事项
 
-The `source_ip` label is the IP seen by Cilium/Hubble at the visibility point. It may not always be the original client IP.
+`source_ip` label 是 Cilium/Hubble 在 visibility point 看到的 IP。它不一定永远是原始客户端 IP。
 
-Common causes:
+常见原因包括：
 
-- Load balancer source NAT.
-- NodePort or externalTrafficPolicy behavior.
-- Reverse proxies.
-- Intermediate gateways.
-- Node-local routing where Cilium marks the source as `reserved:remote-node`.
+- Load Balancer source NAT。
+- NodePort 或 `externalTrafficPolicy` 行为。
+- Reverse proxy。
+- 中间 Gateway。
+- Node-local routing 导致 Cilium 把来源标记为 `reserved:remote-node`。
 
-For example, an external Splunk client might appear as the Splunk IP, a load balancer IP, a node IP, or another NAT address depending on the traffic path.
+例如，一个外部 Splunk client 可能显示为 Splunk IP、Load Balancer IP、Node IP 或其他 NAT 后的地址，具体取决于流量路径。
 
-## Relationship to the Helm Dashboard
+## 与 Helm Dashboard 的关系
 
-The stock `Hubble L7 HTTP Metrics by Workload` dashboard was installed by the Cilium/Isovalent Helm chart when Hubble dashboards were enabled.
+stock `Hubble L7 HTTP Metrics by Workload` dashboard 是在启用 Hubble dashboards 时，由 Cilium/Isovalent Helm chart 安装的。
 
-This repository does not replace that Helm dashboard. It adds a separate dashboard focused on external source IP visibility.
+这个仓库不会替换那个 Helm dashboard。它新增了一个专门面向 external source IP visibility 的 dashboard。
 
-Use both dashboards:
+建议两个 dashboard 搭配使用：
 
-- Use the stock workload dashboard for workload-to-workload traffic.
-- Use this dashboard for external-client-to-workload traffic.
+- 使用 stock workload dashboard 观察 workload-to-workload 流量。
+- 使用这个 dashboard 观察 external-client-to-workload 流量。
 
-## Cleanup
+## 清理
 
-Remove the dashboard ConfigMap:
+删除 dashboard ConfigMap：
 
 ```bash
 kubectl delete configmap hubble-l7-http-metrics-external-source-ip -n fsomonitor
 ```
 
-Grafana's sidecar should remove the generated dashboard file after the ConfigMap is deleted.
+ConfigMap 删除后，Grafana sidecar 应该会移除生成出的 dashboard 文件。
 
