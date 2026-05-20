@@ -1,0 +1,6 @@
+.agent-context.local/
+.agents/
+.codex/
+.git.empty-placeholder/
+__pycache__/
+*.pyc
